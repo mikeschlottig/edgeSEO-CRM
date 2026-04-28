@@ -4,11 +4,13 @@ import { ClientStatus } from '../../types';
 import { Header } from '../common/Header';
 import { Modal } from '../common/Modal';
 import { exportToCSV } from '../../services/csvUtils';
-import { ExportIcon, GridIcon, TableIcon } from '../icons';
+import { ExportIcon, GridIcon, TableIcon, PlusIcon } from '../icons';
 import { nowISO } from '../../utils';
+import { SEOCampaignsModal } from '../common/SEOCampaignsModal';
 
 interface ClientsPageProps {
   clients: Client[];
+  addClient: (client: Omit<Client, keyof import('../../types').BaseEntity>) => void;
   updateClient: (client: Client) => void;
   deleteClient: (id: string) => void;
 }
@@ -19,34 +21,56 @@ const statusColors: Record<ClientStatus, string> = {
     [ClientStatus.CHURNED]: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300',
 };
 
-const ClientCard: React.FC<{ client: Client; onEdit: (client: Client) => void; onDelete: (id: string) => void }> = ({ client, onEdit, onDelete }) => (
+const ClientCard: React.FC<{ client: Client; onEdit: (client: Client) => void; onDelete: (id: string) => void; onManageCampaigns: (client: Client) => void; }> = ({ client, onEdit, onDelete, onManageCampaigns }) => (
     <div className="bg-white dark:bg-dark-card p-4 rounded-lg shadow-md hover:shadow-lg transition-shadow">
         <div className="flex justify-between items-start">
             <div>
                 <h3 className="font-bold text-lg text-sky-600 dark:text-sky-400">{client.company}</h3>
-                <p className="text-sm text-slate-500">{client.website_url}</p>
+                <p className="text-sm text-slate-500 truncate max-w-[200px]">{client.website_url}</p>
             </div>
             <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${statusColors[client.status]}`}>{client.status}</span>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
             <p><strong className="font-semibold">Contract:</strong> ${(client.contract_value || 0).toLocaleString()}</p>
-            <p><strong className="font-semibold">Start Date:</strong> {new Date(client.start_date).toLocaleDateString()}</p>
+            <p><strong className="font-semibold">Start:</strong> {client.start_date ? new Date(client.start_date).toLocaleDateString() : 'N/A'}</p>
         </div>
-        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-dark-border flex gap-2">
-            <button onClick={() => onEdit(client)} className="text-xs bg-slate-200 dark:bg-slate-600 px-2 py-1 rounded hover:bg-slate-300 dark:hover:bg-slate-500">Edit</button>
-            <button onClick={() => onDelete(client.id)} className="text-xs bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 px-2 py-1 rounded hover:bg-red-200 dark:hover:bg-red-800">Delete</button>
+        <div className="mt-3 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 bg-slate-100 dark:bg-slate-700 px-2 py-1 rounded">
+                {(client.campaigns?.length || 0)} Campaigns
+            </span>
+        </div>
+        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-dark-border flex flex-wrap gap-2">
+            <button onClick={() => onManageCampaigns(client)} className="text-xs bg-sky-100 dark:bg-sky-900 text-sky-700 dark:text-sky-300 px-2 py-1 rounded hover:bg-sky-200 dark:hover:bg-sky-800 transition-colors">Campaigns</button>
+            <button onClick={() => onEdit(client)} className="text-xs bg-slate-200 dark:bg-slate-600 px-2 py-1 rounded hover:bg-slate-300 dark:hover:bg-slate-500 transition-colors">Edit</button>
+            <button onClick={() => onDelete(client.id)} className="text-xs bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 px-2 py-1 rounded hover:bg-red-200 dark:hover:bg-red-800 transition-colors ml-auto">Delete</button>
         </div>
     </div>
 );
 
-const ClientForm: React.FC<{ initialData: Client; onSave: (data: Partial<Client>) => void; onCancel: () => void }> = ({ initialData, onSave, onCancel }) => {
+const ClientForm: React.FC<{ initialData?: Partial<Client>; onSave: (data: Partial<Client>) => void; onCancel: () => void }> = ({ initialData = {}, onSave, onCancel }) => {
+    const defaultData = {
+        company: '',
+        website_url: '',
+        industry: '',
+        contact_name: '',
+        contact_email: '',
+        seo_clicks: 0,
+        domain_ranking: 0,
+        is_highlighted: false,
+        competitors: '',
+        lead_id: '',
+        contract_value: 0,
+        status: ClientStatus.ACTIVE,
+        start_date: new Date().toISOString().split('T')[0],
+    };
+    
     const [formData, setFormData] = useState({
+        ...defaultData,
         ...initialData,
-        competitors: initialData.competitors.join(', '),
-        start_date: initialData.start_date.split('T')[0] // Format for date input
+        competitors: Array.isArray(initialData.competitors) ? initialData.competitors.join(', ') : (initialData.competitors || ''),
+        start_date: (initialData.start_date ? initialData.start_date.split('T')[0] : defaultData.start_date)
     });
 
-    // FIX: Refactored handler to be more type-safe. It now correctly distinguishes between checkbox inputs and other input types, preventing errors when accessing properties like `checked`.
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const target = e.target;
         const name = target.name;
@@ -65,7 +89,6 @@ const ClientForm: React.FC<{ initialData: Client; onSave: (data: Partial<Client>
             seo_clicks: Number(formData.seo_clicks),
             domain_ranking: Number(formData.domain_ranking),
             contract_value: Number(formData.contract_value),
-            // FIX: Cast to 'any' to satisfy the ISODateString branded type, consistent with other parts of the codebase.
             start_date: new Date(formData.start_date).toISOString() as any,
         });
     };
@@ -74,6 +97,9 @@ const ClientForm: React.FC<{ initialData: Client; onSave: (data: Partial<Client>
         <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <input name="company" value={formData.company} onChange={handleChange} placeholder="Company Name" className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600" required />
+                <input name="website_url" value={formData.website_url} onChange={handleChange} placeholder="Website URL" className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600" required />
+                <input name="contact_name" value={formData.contact_name} onChange={handleChange} placeholder="Contact Name" className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600" required />
+                <input type="email" name="contact_email" value={formData.contact_email} onChange={handleChange} placeholder="Contact Email" className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600" required />
                 <input type="number" name="contract_value" value={formData.contract_value} onChange={handleChange} placeholder="Contract Value" className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600" />
                 <input type="date" name="start_date" value={formData.start_date} onChange={handleChange} placeholder="Start Date" className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600" />
                 <select name="status" value={formData.status} onChange={handleChange} className="w-full p-2 border rounded bg-slate-50 dark:bg-slate-700 dark:border-slate-600">
@@ -92,10 +118,13 @@ const ClientForm: React.FC<{ initialData: Client; onSave: (data: Partial<Client>
     );
 };
 
-export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient, deleteClient }) => {
+export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, addClient, updateClient, deleteClient }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
+  
+  const [campaignModalClient, setCampaignModalClient] = useState<Client | null>(null);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ClientStatus | 'all'>('all');
 
@@ -106,6 +135,11 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
     ).sort((a,b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }, [clients, searchQuery, statusFilter]);
 
+  const openCreateModal = () => {
+    setEditingClient(null);
+    setIsFormModalOpen(true);
+  };
+
   const openEditModal = (client: Client) => {
     setEditingClient(client);
     setIsFormModalOpen(true);
@@ -113,8 +147,9 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
 
   const handleSave = (data: Partial<Client>) => {
     if (editingClient) {
-      // FIX: Use nowISO() to satisfy the ISODateString type for updated_at.
-      updateClient({ ...editingClient, ...data, updated_at: nowISO() });
+      updateClient({ ...editingClient, ...data, updated_at: nowISO() } as Client);
+    } else {
+      addClient({ ...data } as Omit<Client, keyof import('../../types').BaseEntity>);
     }
     setIsFormModalOpen(false);
     setEditingClient(null);
@@ -129,9 +164,14 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
   return (
     <div className="p-8">
       <Header title="Clients">
-        <button onClick={() => exportToCSV(filteredClients, 'clients')} className="flex items-center gap-2 bg-slate-600 text-white px-4 py-2 rounded-lg hover:bg-slate-700 transition-colors shadow">
-            <ExportIcon className="w-5 h-5" /> Export
-        </button>
+        <div className="flex gap-2">
+            <button onClick={() => exportToCSV(filteredClients, 'clients')} className="flex items-center gap-2 bg-slate-500 text-white px-4 py-2 rounded-lg hover:bg-slate-600 transition-colors shadow">
+                <ExportIcon className="w-5 h-5" /> Export
+            </button>
+            <button onClick={openCreateModal} className="flex items-center gap-2 bg-sky-500 text-white px-4 py-2 rounded-lg hover:bg-sky-600 transition-colors shadow">
+                <PlusIcon className="w-5 h-5" /> New Client
+            </button>
+        </div>
       </Header>
       
       <div className="mb-4 flex flex-col md:flex-row justify-between items-center gap-4">
@@ -161,7 +201,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
       {viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {filteredClients.map(client => 
-            <ClientCard key={client.id} client={client} onEdit={openEditModal} onDelete={handleDelete}/>
+            <ClientCard key={client.id} client={client} onEdit={openEditModal} onDelete={handleDelete} onManageCampaigns={setCampaignModalClient}/>
           )}
         </div>
       ) : (
@@ -171,6 +211,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
                   <tr>
                       <th className="p-3">Company</th>
                       <th className="p-3">Status</th>
+                      <th className="p-3">Campaigns</th>
                       <th className="p-3">Contract Value</th>
                       <th className="p-3">Start Date</th>
                       <th className="p-3">Actions</th>
@@ -183,9 +224,11 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
                            <td className="p-3">
                             <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${statusColors[client.status]}`}>{client.status}</span>
                           </td>
+                          <td className="p-3">{client.campaigns?.length || 0}</td>
                           <td className="p-3">${(client.contract_value || 0).toLocaleString()}</td>
-                          <td className="p-3">{new Date(client.start_date).toLocaleDateString()}</td>
+                          <td className="p-3">{client.start_date ? new Date(client.start_date).toLocaleDateString() : 'N/A'}</td>
                           <td className="p-3 flex gap-2">
+                            <button onClick={() => setCampaignModalClient(client)} className="text-xs bg-sky-100 dark:bg-sky-900 text-sky-700 dark:text-sky-300 px-2 py-1 rounded hover:bg-sky-200 dark:hover:bg-sky-800">Campaigns</button>
                             <button onClick={() => openEditModal(client)} className="text-xs bg-slate-200 dark:bg-slate-600 px-2 py-1 rounded hover:bg-slate-300 dark:hover:bg-slate-500">Edit</button>
                             <button onClick={() => handleDelete(client.id)} className="text-xs bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 px-2 py-1 rounded hover:bg-red-200 dark:hover:bg-red-800">Delete</button>
                           </td>
@@ -198,10 +241,17 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ clients, updateClient,
 
       {filteredClients.length === 0 && <p className="text-center mt-8 text-slate-500">No clients found.</p>}
 
-      {editingClient && (
-        <Modal isOpen={isFormModalOpen} onClose={() => setIsFormModalOpen(false)} title="Edit Client">
-          <ClientForm initialData={editingClient} onSave={handleSave} onCancel={() => setIsFormModalOpen(false)} />
-        </Modal>
+      <Modal isOpen={isFormModalOpen} onClose={() => setIsFormModalOpen(false)} title={editingClient ? "Edit Client" : "New Client"}>
+        <ClientForm initialData={editingClient || undefined} onSave={handleSave} onCancel={() => setIsFormModalOpen(false)} />
+      </Modal>
+
+      {campaignModalClient && (
+          <SEOCampaignsModal
+             client={campaignModalClient}
+             isOpen={!!campaignModalClient}
+             onClose={() => setCampaignModalClient(null)}
+             updateClient={updateClient}
+          />
       )}
     </div>
   );

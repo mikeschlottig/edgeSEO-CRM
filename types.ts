@@ -65,11 +65,21 @@ export interface Lead extends BaseContact {
   tasks?: Task[];
 }
 
+export interface SEOCampaign extends BaseEntity {
+  client_id: string;
+  name: string;
+  target_keywords: string[];
+  monthly_budget: number;
+  status: 'active' | 'paused' | 'completed';
+  start_date: ISODateString;
+}
+
 export interface Client extends BaseContact {
   lead_id: string;
   status: ClientStatus;
   contract_value: number;
   start_date: ISODateString;
+  campaigns?: SEOCampaign[];
 }
 
 export interface DirectoryListing extends BaseEntity {

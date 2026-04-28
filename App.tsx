@@ -18,10 +18,17 @@ const App: React.FC = () => {
   const [activePage, setActivePage] = useState<Page>('dashboard');
   const [isDarkMode, setIsDarkMode] = useLocalStorage<boolean>('darkMode', false);
 
+// ... existing state imports
   const [prospects, setProspects] = useLocalStorage<Prospect[]>('prospects', []);
   const [leads, setLeads] = useLocalStorage<Lead[]>('leads', []);
-  const [clients, setClients] = useLocalStorage<Client[]>('clients', []);
-  const [directoryListings, setDirectoryListings] = useLocalStorage<DirectoryListing[]>('directoryListings', []);
+  
+  const [clients, setClients] = useState<Client[]>([]);
+  const [directoryListings, setDirectoryListings] = useState<DirectoryListing[]>([]);
+
+  useEffect(() => {
+    fetch('/api/clients').then(r => r.json()).then(setClients).catch(console.error);
+    fetch('/api/directory-listings').then(r => r.json()).then(setDirectoryListings).catch(console.error);
+  }, []);
   
   // --- Robust Seeding ---
   const didSeedRef = useRef(false);
@@ -74,22 +81,65 @@ const App: React.FC = () => {
   const updateLead = useCallback(updateItem<Lead>(setLeads), [setLeads, updateItem]);
   const deleteLead = useCallback(deleteItem<Lead>(setLeads), [setLeads, deleteItem]);
 
-  const updateClient = useCallback(updateItem<Client>(setClients), [setClients, updateItem]);
-  const deleteClient = useCallback(deleteItem<Client>(setClients), [setClients, deleteItem]);
+  const addClient = useCallback(async (clientData: Omit<Client, keyof BaseEntity>) => {
+    try {
+      const res = await fetch('/api/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(clientData)
+      });
+      const newClient = await res.json();
+      setClients(prev => [newClient, ...prev]);
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
+  const updateClient = useCallback(async (updatedClient: Client) => {
+    try {
+      const res = await fetch(`/api/clients/${updatedClient.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...updatedClient, updated_at: nowISO() })
+      });
+      const savedClient = await res.json();
+      setClients(prev => prev.map(item => item.id === savedClient.id ? savedClient : item));
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
+
+  const deleteClient = useCallback(async (id: string) => {
+    try {
+      await fetch(`/api/clients/${id}`, { method: 'DELETE' });
+      setClients(prev => prev.filter(item => item.id !== id));
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
 
   const batchAddProspects = useCallback((newProspects: Omit<Prospect, keyof BaseEntity>[]) => {
       const prospectsToAdd = newProspects.map(p => makeProspect({ ...p, is_highlighted: p.is_highlighted ?? false }));
       setProspects(prev => [...prospectsToAdd, ...prev]);
   }, [setProspects]);
 
-  const batchAddDirectoryListings = useCallback((newListings: Omit<DirectoryListing, keyof BaseEntity>[]) => {
-      const formattedListings = newListings.map(d => ({
-         ...d,
-         id: crypto.randomUUID(),
-         created_at: nowISO(),
-         updated_at: nowISO()
-      }));
-      setDirectoryListings(prev => [...formattedListings, ...prev]);
+  const batchAddDirectoryListings = useCallback(async (newListings: Omit<DirectoryListing, keyof BaseEntity>[]) => {
+      try {
+        const formattedListings = newListings.map(d => ({
+           ...d,
+           id: crypto.randomUUID(),
+           created_at: nowISO(),
+           updated_at: nowISO()
+        }));
+        await fetch('/api/directory-listings/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ listings: formattedListings })
+        });
+        setDirectoryListings(prev => [...formattedListings, ...prev]);
+      } catch(e) {
+        console.error('Failed to batch import listings:', e);
+      }
   }, [setDirectoryListings]);
 
 
@@ -182,6 +232,7 @@ const App: React.FC = () => {
       case 'clients':
         return <ClientsPage 
                     clients={clients}
+                    addClient={addClient}
                     updateClient={updateClient}
                     deleteClient={deleteClient}
                />;
